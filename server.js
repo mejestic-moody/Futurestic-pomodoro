@@ -5,7 +5,7 @@ var url = require('url');
 var childProcess = require('child_process');
 
 var ROOT = __dirname;
-var HOST = '127.0.0.1';
+var HOST = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 var PORT = parseInt(process.env.PORT, 10) || 5500;
 var portAttempts = 0;
 
