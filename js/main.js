@@ -169,6 +169,7 @@ var FocusApp = (function () {
     var mLong = document.getElementById('m-long');
     var mTick = document.getElementById('m-tick');
     var mAlarm = document.getElementById('m-alarm');
+    var btnTestAlarm = document.getElementById('btn-test-alarm');
     var mAutoBreak = document.getElementById('m-autobreak');
 
     syncSettingsUI();
@@ -206,6 +207,12 @@ var FocusApp = (function () {
         mAlarm.classList.toggle('off', !FocusTimer.state.alarm);
         audio.enabled = FocusTimer.state.alarm;
         FocusTimer.save();
+      });
+    }
+    if (btnTestAlarm) {
+      btnTestAlarm.addEventListener('click', function () {
+        audio.resume();
+        audio.alarm(true);
       });
     }
     if (mAutoBreak) {

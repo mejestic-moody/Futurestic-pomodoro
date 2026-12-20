@@ -923,6 +923,12 @@ body.theme-light .field select {
   align-items: center;
 }
 
+.field-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .toggle {
   font-family: var(--font-sans);
   font-size: 0.85rem;

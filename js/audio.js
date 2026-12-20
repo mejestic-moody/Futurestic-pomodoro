@@ -1,4 +1,6 @@
 var FocusAudio = (function () {
+  var ALARM_SRC = 'assets/alarm.mp3';
+
   function FocusAudio() {
     this.ctx = null;
     this.enabled = true;
@@ -6,6 +8,8 @@ var FocusAudio = (function () {
     this.started = false;
     this._tickPhase = 0;
     this._noiseBuffer = null;
+    this._alarmAudio = null;
+    this._alarmVolume = 0.9;
   }
 
   FocusAudio.prototype._ensure = function () {
@@ -14,6 +18,16 @@ var FocusAudio = (function () {
     if (!AC) return null;
     this.ctx = new AC();
     return this.ctx;
+  };
+
+  FocusAudio.prototype._ensureAlarmAudio = function () {
+    if (this._alarmAudio) return this._alarmAudio;
+    if (typeof Audio === 'undefined') return null;
+    var el = new Audio(ALARM_SRC);
+    el.preload = 'auto';
+    el.volume = this._alarmVolume;
+    this._alarmAudio = el;
+    return el;
   };
 
   FocusAudio.prototype._getNoiseBuffer = function (ctx) {
@@ -35,12 +49,16 @@ var FocusAudio = (function () {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
+    var el = this._ensureAlarmAudio();
+    if (el && el.readyState === 0) {
+      try { el.load(); } catch (e) {}
+    }
     this.started = true;
   };
 
-  // Natural analog watch / wooden clock escapement tick-tock
+  // Subtle organic wooden/mechanical clock tick (pure shaped noise, no synth beep)
   FocusAudio.prototype.tick = function () {
-    if (!this.enabled || !this.tickEnabled || !this.started) return;
+    if (!this.tickEnabled || !this.started) return;
     var ctx = this._ensure();
     if (!ctx) return;
 
@@ -48,103 +66,87 @@ var FocusAudio = (function () {
     var isTick = (this._tickPhase % 2 === 0);
     this._tickPhase += 1;
 
-    // 1) Crisp filtered noise transient (escapement click)
-    var noise = ctx.createBufferSource();
-    noise.buffer = this._getNoiseBuffer(ctx);
+    // 1) Crisp mechanical escapement click
+    var click = ctx.createBufferSource();
+    click.buffer = this._getNoiseBuffer(ctx);
+    var hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(isTick ? 2800 : 2100, t);
+    hp.Q.setValueAtTime(2.6, t);
 
-    var bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(isTick ? 2400 : 1850, t);
-    bp.Q.setValueAtTime(3.2, t);
+    var cGain = ctx.createGain();
+    cGain.gain.setValueAtTime(0.0001, t);
+    cGain.gain.linearRampToValueAtTime(isTick ? 0.045 : 0.034, t + 0.001);
+    cGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.012);
 
-    var nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.0001, t);
-    nGain.gain.linearRampToValueAtTime(isTick ? 0.055 : 0.042, t + 0.0015);
-    nGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
+    click.connect(hp);
+    hp.connect(cGain);
+    cGain.connect(ctx.destination);
+    click.start(t);
+    click.stop(t + 0.015);
 
-    noise.connect(bp);
-    bp.connect(nGain);
-    nGain.connect(ctx.destination);
-    noise.start(t);
-    noise.stop(t + 0.022);
+    // 2) Soft low wooden housing resonance from filtered noise
+    var wood = ctx.createBufferSource();
+    wood.buffer = this._getNoiseBuffer(ctx);
+    var lp = ctx.createBiquadFilter();
+    lp.type = 'bandpass';
+    lp.frequency.setValueAtTime(isTick ? 420 : 340, t);
+    lp.Q.setValueAtTime(1.8, t);
 
-    // 2) Subtle damped wooden body thump
-    var body = ctx.createOscillator();
-    var bGain = ctx.createGain();
-    body.type = 'triangle';
-    body.frequency.setValueAtTime(isTick ? 190 : 155, t);
-    body.frequency.exponentialRampToValueAtTime(70, t + 0.022);
+    var wGain = ctx.createGain();
+    wGain.gain.setValueAtTime(0.0001, t);
+    wGain.gain.linearRampToValueAtTime(0.055, t + 0.0015);
+    wGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
 
-    bGain.gain.setValueAtTime(0.028, t);
-    bGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.024);
-
-    body.connect(bGain);
-    bGain.connect(ctx.destination);
-    body.start(t);
-    body.stop(t + 0.026);
+    wood.connect(lp);
+    lp.connect(wGain);
+    wGain.connect(ctx.destination);
+    wood.start(t);
+    wood.stop(t + 0.024);
   };
 
-  // Warm acoustic desk-bell strike (soft mallet + natural decaying partials)
-  FocusAudio.prototype._strikeBell = function (ctx, freq, startOffset, peakGain) {
-    var t = ctx.currentTime + startOffset;
-
-    var master = ctx.createGain();
-    var warmth = ctx.createBiquadFilter();
-    warmth.type = 'lowpass';
-    warmth.frequency.setValueAtTime(2600, t);
-    warmth.frequency.exponentialRampToValueAtTime(900, t + 1.4);
-
-    master.gain.setValueAtTime(peakGain, t);
-    master.connect(warmth);
-    warmth.connect(ctx.destination);
-
-    // Subtle soft mallet tap at attack
-    var tap = ctx.createBufferSource();
-    tap.buffer = this._getNoiseBuffer(ctx);
-    var tapFilter = ctx.createBiquadFilter();
-    tapFilter.type = 'bandpass';
-    tapFilter.frequency.setValueAtTime(1400, t);
-    tapFilter.Q.setValueAtTime(2.0, t);
-    var tapGain = ctx.createGain();
-    tapGain.gain.setValueAtTime(0.04, t);
-    tapGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
-    tap.connect(tapFilter);
-    tapFilter.connect(tapGain);
-    tapGain.connect(master);
-    tap.start(t);
-    tap.stop(t + 0.03);
-
-    // Natural bell partials (fundamental, warm octave, gentle 2.76x overtone)
-    var partials = [
-      { ratio: 1.0, amp: 0.7, dur: 1.6 },
-      { ratio: 2.0, amp: 0.22, dur: 0.95 },
-      { ratio: 2.756, amp: 0.08, dur: 0.45 }
-    ];
-
-    partials.forEach(function (p) {
+  FocusAudio.prototype._playSynthFallback = function () {
+    var ctx = this._ensure();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      try { ctx.resume(); } catch (e) {}
+    }
+    var notes = [587.33, 739.99, 880.0];
+    notes.forEach(function (freq, idx) {
+      var t = ctx.currentTime + idx * 0.28;
       var osc = ctx.createOscillator();
       var g = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq * p.ratio, t);
-
+      osc.frequency.setValueAtTime(freq, t);
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(p.amp, t + 0.006);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + p.dur);
-
+      g.gain.linearRampToValueAtTime(0.24, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
       osc.connect(g);
-      g.connect(master);
+      g.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + p.dur + 0.05);
+      osc.stop(t + 1.45);
     });
   };
 
-  FocusAudio.prototype.alarm = function () {
-    if (!this.enabled || !this.started) return;
-    var ctx = this._ensure();
-    if (!ctx) return;
-    // Two gentle, natural desk-bell chimes (D5 then A5)
-    this._strikeBell(ctx, 587.33, 0.0, 0.16);
-    this._strikeBell(ctx, 880.0, 0.42, 0.13);
+  FocusAudio.prototype.alarm = function (forcePlay) {
+    if (!forcePlay && !this.enabled) return;
+    var el = this._ensureAlarmAudio();
+    if (el) {
+      try {
+        el.pause();
+        el.currentTime = 0;
+        el.volume = this._alarmVolume;
+        var p = el.play();
+        if (p && typeof p.catch === 'function') {
+          var self = this;
+          p.catch(function () {
+            if (self.started) self._playSynthFallback();
+          });
+        }
+        return;
+      } catch (e) {}
+    }
+    if (this.started) this._playSynthFallback();
   };
 
   return FocusAudio;
