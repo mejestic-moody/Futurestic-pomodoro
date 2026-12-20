@@ -263,7 +263,7 @@ var FocusApp = (function () {
         y: y,
         vx: Math.cos(ang) * spd,
         vy: Math.sin(ang) * spd,
-        r: 1.0 + Math.random() * 1.4,
+        r: 0.67 + Math.random() * 0.93,
         alpha: 0.42,
         decay: 0.012 + Math.random() * 0.01,
         rgb: m % 2 === 0 ? primary : secondary
@@ -474,7 +474,7 @@ var FocusApp = (function () {
           y: y + (Math.random() - 0.5) * 10,
           vx: -mouse.vx * 0.05 + (Math.random() - 0.5) * 0.8,
           vy: -mouse.vy * 0.05 + (Math.random() - 0.5) * 0.8,
-          size: 0.9 + Math.random() * 1.2,
+          size: 0.6 + Math.random() * 0.8,
           alpha: 0.36,
           decay: 0.018 + Math.random() * 0.012,
           rgb: light ? '2, 132, 199' : '125, 211, 252'
@@ -545,8 +545,8 @@ var FocusApp = (function () {
         baseCol[i * 3 + 1] = g;
         baseCol[i * 3 + 2] = b;
 
-        // Small-medium soft particle sizes (clearly visible without feeling harsh)
-        var bs = 1.2 + Math.random() * 1.5;
+        // Soft micro particle sizes (2/3 of previous size)
+        var bs = 0.8 + Math.random() * 1.0;
         baseScale[i] = bs;
         scale[i] = bs;
         phase[i] = Math.random() * Math.PI * 2;
@@ -621,7 +621,7 @@ var FocusApp = (function () {
         col2[j * 3] = 0.58;
         col2[j * 3 + 1] = 0.86;
         col2[j * 3 + 2] = 1.0;
-        scale2[j] = 1.0 + Math.random() * 1.1;
+        scale2[j] = 0.67 + Math.random() * 0.73;
       }
       geo2.setAttribute('position', new THREE.BufferAttribute(pos2, 3));
       geo2.setAttribute('color', new THREE.BufferAttribute(col2, 3));
@@ -674,7 +674,7 @@ var FocusApp = (function () {
         hy: hy,
         vx: 0,
         vy: 0,
-        r: 1.2 + Math.random() * 1.6,
+        r: 0.8 + Math.random() * 1.07,
         phase: Math.random() * Math.PI * 2,
         driftSpeed: 0.14 + Math.random() * 0.28
       });
