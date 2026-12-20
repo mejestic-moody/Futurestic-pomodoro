@@ -11,9 +11,8 @@
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body class="yt-off">
-  <!-- Background: night skyscraper image + subtle futuristic aura -->
+  <!-- Background: night skyscraper image -->
   <div class="bg-layer bg-image"></div>
-  <div class="bg-aurora" aria-hidden="true"></div>
 
   <!-- YouTube full background (non-interactive clean layer) -->
   <div id="yt-overlay" class="yt-overlay"></div>
@@ -45,7 +44,6 @@
   <div class="brand-corner" id="brand-corner">
     <div class="mark" aria-hidden="true">
       <span class="mark-core"></span>
-      <span class="mark-orbit"></span>
     </div>
     <div class="brand-text">Focus<span>Flow</span></div>
   </div>
@@ -112,11 +110,6 @@
   <main class="surface">
     <div class="timer-wrapper">
       <div class="timer-card" id="timer-card">
-        <div class="hud-corner hud-tl" aria-hidden="true"></div>
-        <div class="hud-corner hud-tr" aria-hidden="true"></div>
-        <div class="hud-corner hud-bl" aria-hidden="true"></div>
-        <div class="hud-corner hud-br" aria-hidden="true"></div>
-
         <button id="btn-mini-expand" class="mini-expand-btn" type="button" title="Maximize Timer" aria-label="Maximize Timer">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="15 3 21 3 21 9"></polyline>
@@ -130,10 +123,6 @@
 
         <div class="timer-stage">
           <div class="progress-wrap">
-            <svg class="hud-orbit-svg" viewBox="0 0 120 120" aria-hidden="true">
-              <circle class="orbit-outer" cx="60" cy="60" r="57"></circle>
-              <circle class="orbit-inner" cx="60" cy="60" r="51"></circle>
-            </svg>
             <svg class="progress-ring" viewBox="0 0 100 100">
               <circle class="ring-bg" cx="50" cy="50" r="44"></circle>
               <circle class="ring-fg" id="ring-fg" cx="50" cy="50" r="44"></circle>
@@ -153,6 +142,7 @@
         <div class="cycle-info">
           <span>Session <strong id="cycle-count">1</strong></span>
           <span>Completed <strong id="completed-count">0</strong></span>
+          <span>Breaks <strong id="break-count">0</strong></span>
         </div>
       </div>
     </div>

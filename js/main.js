@@ -1,22 +1,21 @@
 var FocusApp = (function () {
   var scene, camera, renderer, particles, deepParticles;
-  var orbs = [];
   var isMinimized = false;
 
   // Normalized device coordinates (-1..1) and screen coordinates
   var mouse = { x: 0, y: 0, px: -9999, py: -9999, vx: 0, vy: 0, active: false };
   var prevMouseNDC = { x: 0, y: 0 };
 
-  // 3D particle simulation buffers
+  // 3D particle simulation buffers & water ripples
   var particleData = null;
-  var shockwaves3D = [];
+  var waterRipples3D = [];
 
-  // 2D FX canvas state (cursor sparks + button click particle bursts & shockwaves)
+  // 2D FX canvas state (soft cursor glow + water-ripple rings on button clicks)
   var fxState = {
     canvas: null,
     ctx: null,
-    bursts: [],
     rings: [],
+    mist: [],
     sparks: [],
     dpr: 1
   };
@@ -179,9 +178,11 @@ var FocusApp = (function () {
         FocusTimer.state.work = Math.max(1, Math.min(180, parseInt(mWork.value, 10) || 25));
         FocusTimer.state.short = Math.max(1, Math.min(60, parseInt(mShort.value, 10) || 5));
         FocusTimer.state.long = Math.max(1, Math.min(180, parseInt(mLong.value, 10) || 15));
-        if (FocusTimer.state.mode === 'work') FocusTimer.state.workRemaining = FocusTimer.state.work * 60;
-        else if (FocusTimer.state.mode === 'short') FocusTimer.state.workRemaining = FocusTimer.state.short * 60;
-        else FocusTimer.state.workRemaining = FocusTimer.state.long * 60;
+        if (!FocusTimer.state.running) {
+          if (FocusTimer.state.mode === 'work') FocusTimer.state.workRemaining = FocusTimer.state.work * 60;
+          else if (FocusTimer.state.mode === 'short') FocusTimer.state.workRemaining = FocusTimer.state.short * 60;
+          else FocusTimer.state.workRemaining = FocusTimer.state.long * 60;
+        }
         FocusTimer.render();
         FocusTimer.updateRing();
         FocusTimer.save();
@@ -224,7 +225,7 @@ var FocusApp = (function () {
   }
 
   /* =========================================================================
-     Screen-space FX Canvas: Magnetic cursor trail + Button Click Bursts
+     Screen-space FX Canvas: Soft Cursor Aura + Water Ripple Rings on Click
      ========================================================================= */
   function resizeFXCanvas() {
     if (!fxState.canvas) return;
@@ -233,80 +234,77 @@ var FocusApp = (function () {
     fxState.canvas.height = Math.floor(window.innerHeight * fxState.dpr);
   }
 
-  function spawnClickBurst(x, y, accentColor) {
+  function spawnWaterRipple(x, y, accentColor) {
     var light = isLightTheme();
-    var palette = accentColor
-      ? [accentColor, '#ffffff', '#38bdf8', '#818cf8']
-      : light
-        ? ['#0284c7', '#4f46e5', '#06b6d4', '#0ea5e9']
-        : ['#38bdf8', '#22d3ee', '#818cf8', '#e0f2fe'];
+    var primary = accentColor || (light ? '2, 132, 199' : '56, 189, 248');
+    var secondary = accentColor || (light ? '79, 70, 229' : '125, 211, 252');
 
-    // Expanding HUD shockwave rings
-    fxState.rings.push({
-      x: x,
-      y: y,
-      r: 8,
-      maxR: 92,
-      alpha: 0.85,
-      lineWidth: 2.6,
-      color: palette[0]
-    });
-    fxState.rings.push({
-      x: x,
-      y: y,
-      r: 4,
-      maxR: 54,
-      alpha: 0.7,
-      lineWidth: 1.6,
-      color: palette[2]
-    });
-
-    // High-energy radial particle burst
-    var count = 30;
-    for (var i = 0; i < count; i++) {
-      var angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
-      var speed = 2.6 + Math.random() * 6.8;
-      fxState.bursts.push({
+    // 3 staggered concentric water-ripple rings expanding smoothly
+    for (var i = 0; i < 3; i++) {
+      fxState.rings.push({
         x: x,
         y: y,
-        px: x,
-        py: y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        size: 1.6 + Math.random() * 2.8,
-        alpha: 1,
-        decay: 0.022 + Math.random() * 0.02,
-        color: palette[i % palette.length]
+        r: 4,
+        maxR: 125 + i * 38,
+        speed: 2.8 - i * 0.35,
+        delay: i * 5,
+        alpha: 0.48 - i * 0.1,
+        lineWidth: 2.0 - i * 0.4,
+        rgb: i % 2 === 0 ? primary : secondary
       });
     }
 
-    // Also inject 3D shockwave into background particle field
-    trigger3DShockwave(x, y);
+    // Soft micro mist droplets drifting out gently like water spray
+    for (var m = 0; m < 16; m++) {
+      var ang = (Math.PI * 2 * m) / 16 + (Math.random() - 0.5) * 0.35;
+      var spd = 0.9 + Math.random() * 2.2;
+      fxState.mist.push({
+        x: x,
+        y: y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        r: 1.0 + Math.random() * 1.4,
+        alpha: 0.42,
+        decay: 0.012 + Math.random() * 0.01,
+        rgb: m % 2 === 0 ? primary : secondary
+      });
+    }
+
+    // Propagate realistic water-wave ripple through the 3D particle ocean
+    trigger3DWaterRipple(x, y);
   }
 
-  function trigger3DShockwave(clientX, clientY) {
+  function trigger3DWaterRipple(clientX, clientY) {
     if (!camera) {
-      shockwaves3D.push({
+      waterRipples3D.push({
         sx: clientX,
         sy: clientY,
         radius: 0,
-        maxRadius: 340,
-        strength: 18
+        maxRadius: Math.max(window.innerWidth, window.innerHeight) * 0.72,
+        speed: 7.5,
+        wavelength: 58,
+        bandWidth: 140,
+        amplitude: 2.4
       });
       return;
     }
+
     var ndcX = (clientX / window.innerWidth) * 2 - 1;
     var ndcY = -(clientY / window.innerHeight) * 2 + 1;
     var halfH = Math.tan((camera.fov * Math.PI) / 360) * camera.position.z;
     var halfW = halfH * camera.aspect;
-    shockwaves3D.push({
+
+    waterRipples3D.push({
       wx: ndcX * halfW,
       wy: ndcY * halfH,
       sx: clientX,
       sy: clientY,
       radius: 0,
-      maxRadius: 68,
-      strength: 2.8
+      maxRadius: Math.max(halfW, halfH) * 1.45,
+      speed: 1.15,
+      wavelength: 13.0,
+      bandWidth: 28.0,
+      amplitude: 1.25
     });
   }
 
@@ -318,7 +316,7 @@ var FocusApp = (function () {
     resizeFXCanvas();
     window.addEventListener('resize', resizeFXCanvas);
 
-    // Global delegated button click / pointer feedback
+    // Global delegated button click -> water ripple feedback
     document.addEventListener('click', function (e) {
       var btn = e.target && e.target.closest
         ? e.target.closest('button, .btn, .dock-btn, .toggle, .yt-open-btn, .popup-close, .mini-expand-btn, .todo-checkbox, .todo-delete')
@@ -334,7 +332,7 @@ var FocusApp = (function () {
       var cx = e.clientX && e.clientX > 0 ? e.clientX : rect.left + rect.width / 2;
       var cy = e.clientY && e.clientY > 0 ? e.clientY : rect.top + rect.height / 2;
       var isDanger = btn.classList.contains('todo-delete');
-      spawnClickBurst(cx, cy, isDanger ? '#f87171' : null);
+      spawnWaterRipple(cx, cy, isDanger ? '248, 113, 113' : null);
     }, true);
 
     function renderFX() {
@@ -350,18 +348,18 @@ var FocusApp = (function () {
 
       var light = isLightTheme();
 
-      // Subtle glowing cursor field aura when mouse is active
+      // Soft ambient cursor glow
       if (mouse.active) {
         var speed = Math.hypot(mouse.vx, mouse.vy);
-        var auraRadius = 46 + Math.min(40, speed * 1.4);
-        var grad = ctx.createRadialGradient(mouse.px, mouse.py, 2, mouse.px, mouse.py, auraRadius);
+        var auraRadius = 40 + Math.min(28, speed * 1.0);
+        var grad = ctx.createRadialGradient(mouse.px, mouse.py, 1, mouse.px, mouse.py, auraRadius);
         if (light) {
-          grad.addColorStop(0, 'rgba(2, 132, 199, 0.22)');
-          grad.addColorStop(0.55, 'rgba(79, 70, 229, 0.08)');
+          grad.addColorStop(0, 'rgba(2, 132, 199, 0.14)');
+          grad.addColorStop(0.55, 'rgba(79, 70, 229, 0.05)');
           grad.addColorStop(1, 'rgba(2, 132, 199, 0)');
         } else {
-          grad.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
-          grad.addColorStop(0.55, 'rgba(129, 140, 248, 0.09)');
+          grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+          grad.addColorStop(0.55, 'rgba(129, 140, 248, 0.05)');
           grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
         }
         ctx.fillStyle = grad;
@@ -370,7 +368,7 @@ var FocusApp = (function () {
         ctx.fill();
       }
 
-      // Cursor kinetic sparks
+      // Delicate soft cursor mist sparks
       for (var sIdx = fxState.sparks.length - 1; sIdx >= 0; sIdx--) {
         var sp = fxState.sparks[sIdx];
         sp.x += sp.vx;
@@ -382,55 +380,68 @@ var FocusApp = (function () {
           fxState.sparks.splice(sIdx, 1);
           continue;
         }
-        ctx.globalAlpha = sp.alpha;
-        ctx.fillStyle = sp.color;
+        var spGrad = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sp.size * 2.2);
+        spGrad.addColorStop(0, 'rgba(' + sp.rgb + ', ' + sp.alpha.toFixed(3) + ')');
+        spGrad.addColorStop(1, 'rgba(' + sp.rgb + ', 0)');
+        ctx.fillStyle = spGrad;
         ctx.beginPath();
-        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+        ctx.arc(sp.x, sp.y, sp.size * 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Shockwave HUD rings from button clicks
+      // Concentric water ripple rings from button clicks
       for (var rIdx = fxState.rings.length - 1; rIdx >= 0; rIdx--) {
         var ring = fxState.rings[rIdx];
-        ring.r += (ring.maxR - ring.r) * 0.16 + 1.2;
-        ring.alpha *= 0.9;
-        if (ring.alpha <= 0.02 || ring.r >= ring.maxR) {
+        if (ring.delay > 0) {
+          ring.delay -= 1;
+          continue;
+        }
+        var progress = ring.r / ring.maxR;
+        ring.r += ring.speed * (1 - progress * 0.55);
+        var currentAlpha = ring.alpha * (1 - progress) * (1 - progress);
+        if (currentAlpha <= 0.01 || ring.r >= ring.maxR) {
           fxState.rings.splice(rIdx, 1);
           continue;
         }
-        ctx.globalAlpha = ring.alpha;
-        ctx.strokeStyle = ring.color;
+
+        // Soft outer glow band + delicate crest line
+        ctx.strokeStyle = 'rgba(' + ring.rgb + ', ' + (currentAlpha * 0.45).toFixed(3) + ')';
+        ctx.lineWidth = ring.lineWidth * 3.2;
+        ctx.beginPath();
+        ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(' + ring.rgb + ', ' + currentAlpha.toFixed(3) + ')';
         ctx.lineWidth = ring.lineWidth;
         ctx.beginPath();
         ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Radial button burst particles with motion trails
-      for (var bIdx = fxState.bursts.length - 1; bIdx >= 0; bIdx--) {
-        var b = fxState.bursts[bIdx];
-        b.px = b.x;
-        b.py = b.y;
-        b.x += b.vx;
-        b.y += b.vy;
-        b.vx *= 0.93;
-        b.vy *= 0.93;
-        b.alpha -= b.decay;
-        if (b.alpha <= 0) {
-          fxState.bursts.splice(bIdx, 1);
+      // Soft water-mist droplets
+      for (var mIdx = fxState.mist.length - 1; mIdx >= 0; mIdx--) {
+        var m = fxState.mist[mIdx];
+        m.x += m.vx;
+        m.y += m.vy;
+        m.vx *= 0.95;
+        m.vy *= 0.95;
+        m.alpha -= m.decay;
+        if (m.alpha <= 0) {
+          fxState.mist.splice(mIdx, 1);
           continue;
         }
-        ctx.globalAlpha = b.alpha;
-        ctx.strokeStyle = b.color;
-        ctx.lineWidth = b.size;
-        ctx.lineCap = 'round';
+        var mGrad = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r * 2.4);
+        mGrad.addColorStop(0, 'rgba(' + m.rgb + ', ' + m.alpha.toFixed(3) + ')');
+        mGrad.addColorStop(1, 'rgba(' + m.rgb + ', 0)');
+        ctx.fillStyle = mGrad;
         ctx.beginPath();
-        ctx.moveTo(b.px, b.py);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
+        ctx.arc(m.x, m.y, m.r * 2.4, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       ctx.restore();
+      mouse.vx *= 0.85;
+      mouse.vy *= 0.85;
       requestAnimationFrame(renderFX);
     }
 
@@ -454,23 +465,20 @@ var FocusApp = (function () {
       mouse.y = -(y / window.innerHeight) * 2 + 1;
       mouse.active = true;
 
-      // Spawn delicate cursor energy sparks proportional to speed
+      // Soft misty cursor trail
       var speed = Math.hypot(mouse.vx, mouse.vy);
-      if (speed > 2.5 && fxState.sparks.length < 110) {
-        var count = Math.min(3, Math.floor(speed / 10) + 1);
+      if (speed > 3 && fxState.sparks.length < 70) {
         var light = isLightTheme();
-        for (var i = 0; i < count; i++) {
-          fxState.sparks.push({
-            x: x + (Math.random() - 0.5) * 8,
-            y: y + (Math.random() - 0.5) * 8,
-            vx: -mouse.vx * 0.08 + (Math.random() - 0.5) * 1.4,
-            vy: -mouse.vy * 0.08 + (Math.random() - 0.5) * 1.4,
-            size: 1.1 + Math.random() * 1.8,
-            alpha: 0.72,
-            decay: 0.03 + Math.random() * 0.02,
-            color: light ? (i % 2 === 0 ? '#0284c7' : '#4f46e5') : (i % 2 === 0 ? '#38bdf8' : '#818cf8')
-          });
-        }
+        fxState.sparks.push({
+          x: x + (Math.random() - 0.5) * 10,
+          y: y + (Math.random() - 0.5) * 10,
+          vx: -mouse.vx * 0.05 + (Math.random() - 0.5) * 0.8,
+          vy: -mouse.vy * 0.05 + (Math.random() - 0.5) * 0.8,
+          size: 0.9 + Math.random() * 1.2,
+          alpha: 0.36,
+          decay: 0.018 + Math.random() * 0.012,
+          rgb: light ? '2, 132, 199' : '125, 211, 252'
+        });
       }
     }
 
@@ -483,14 +491,14 @@ var FocusApp = (function () {
   }
 
   /* =========================================================================
-     3D Interactive Background Particles (Three.js + Custom Glow Shader)
+     3D Soft Dense Micro-Particle Ocean (Three.js + Feathery Gaussian Shader)
      ========================================================================= */
   function init3D() {
     var canvas = document.getElementById('bg-canvas');
     if (!canvas) return;
 
     if (typeof THREE === 'undefined') {
-      console.warn('Three.js not loaded - using 2D interactive fallback particles');
+      console.warn('Three.js not loaded - using 2D soft interactive fallback particles');
       initFallbackParticles();
       return;
     }
@@ -504,7 +512,8 @@ var FocusApp = (function () {
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-      var count = 1900;
+      // Dense, fine, soft stardust field (5,200 micro-particles)
+      var count = 5200;
       var geo = new THREE.BufferGeometry();
       var pos = new Float32Array(count * 3);
       var homePos = new Float32Array(count * 3);
@@ -512,12 +521,13 @@ var FocusApp = (function () {
       var col = new Float32Array(count * 3);
       var baseCol = new Float32Array(count * 3);
       var scale = new Float32Array(count);
+      var baseScale = new Float32Array(count);
       var phase = new Float32Array(count);
 
       for (var i = 0; i < count; i++) {
-        var x = (Math.random() - 0.5) * 195;
-        var y = (Math.random() - 0.5) * 135;
-        var z = (Math.random() - 0.5) * 85;
+        var x = (Math.random() - 0.5) * 205;
+        var y = (Math.random() - 0.5) * 140;
+        var z = (Math.random() - 0.5) * 75;
         pos[i * 3] = x;
         pos[i * 3 + 1] = y;
         pos[i * 3 + 2] = z;
@@ -525,8 +535,8 @@ var FocusApp = (function () {
         homePos[i * 3 + 1] = y;
         homePos[i * 3 + 2] = z;
 
-        var r = 0.28 + Math.random() * 0.45;
-        var g = 0.68 + Math.random() * 0.32;
+        var r = 0.36 + Math.random() * 0.42;
+        var g = 0.72 + Math.random() * 0.28;
         var b = 1.0;
         col[i * 3] = r;
         col[i * 3 + 1] = g;
@@ -535,7 +545,10 @@ var FocusApp = (function () {
         baseCol[i * 3 + 1] = g;
         baseCol[i * 3 + 2] = b;
 
-        scale[i] = 1.0 + Math.random() * 2.2;
+        // Small-medium soft particle sizes (clearly visible without feeling harsh)
+        var bs = 1.2 + Math.random() * 1.5;
+        baseScale[i] = bs;
+        scale[i] = bs;
         phase[i] = Math.random() * Math.PI * 2;
       }
 
@@ -546,7 +559,7 @@ var FocusApp = (function () {
       var shaderMat = new THREE.ShaderMaterial({
         uniforms: {
           uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
-          uOpacity: { value: 0.9 }
+          uOpacity: { value: 0.78 }
         },
         vertexShader: [
           'attribute float aScale;',
@@ -555,7 +568,7 @@ var FocusApp = (function () {
           'void main() {',
           '  vColor = color;',
           '  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);',
-          '  gl_PointSize = aScale * uPixelRatio * (130.0 / max(1.0, -mvPosition.z));',
+          '  gl_PointSize = aScale * uPixelRatio * (138.0 / max(1.0, -mvPosition.z));',
           '  gl_Position = projectionMatrix * mvPosition;',
           '}'
         ].join('\n'),
@@ -566,7 +579,9 @@ var FocusApp = (function () {
           '  vec2 uv = gl_PointCoord - vec2(0.5);',
           '  float d = length(uv);',
           '  if (d > 0.5) discard;',
-          '  float glow = smoothstep(0.5, 0.04, d);',
+          '  float soft = exp(-d * d * 10.5);',
+          '  float edgeFade = smoothstep(0.5, 0.03, d);',
+          '  float glow = soft * edgeFade;',
           '  gl_FragColor = vec4(vColor, glow * uOpacity);',
           '}'
         ].join('\n'),
@@ -587,53 +602,44 @@ var FocusApp = (function () {
         col: col,
         baseCol: baseCol,
         scale: scale,
+        baseScale: baseScale,
         phase: phase,
         geo: geo,
         mat: shaderMat
       };
 
-      // Deep ambient star layer
+      // Deep distant soft dust layer (1,400 micro specks)
       var geo2 = new THREE.BufferGeometry();
-      var count2 = 650;
+      var count2 = 1400;
       var pos2 = new Float32Array(count2 * 3);
       var col2 = new Float32Array(count2 * 3);
+      var scale2 = new Float32Array(count2);
       for (var j = 0; j < count2; j++) {
-        pos2[j * 3] = (Math.random() - 0.5) * 240;
-        pos2[j * 3 + 1] = (Math.random() - 0.5) * 180;
-        pos2[j * 3 + 2] = -30 - Math.random() * 90;
-        col2[j * 3] = 0.55;
-        col2[j * 3 + 1] = 0.85;
+        pos2[j * 3] = (Math.random() - 0.5) * 260;
+        pos2[j * 3 + 1] = (Math.random() - 0.5) * 190;
+        pos2[j * 3 + 2] = -35 - Math.random() * 90;
+        col2[j * 3] = 0.58;
+        col2[j * 3 + 1] = 0.86;
         col2[j * 3 + 2] = 1.0;
+        scale2[j] = 1.0 + Math.random() * 1.1;
       }
       geo2.setAttribute('position', new THREE.BufferAttribute(pos2, 3));
       geo2.setAttribute('color', new THREE.BufferAttribute(col2, 3));
-      var mat2 = new THREE.PointsMaterial({ size: 0.42, vertexColors: true, transparent: true, opacity: 0.45 });
+      geo2.setAttribute('aScale', new THREE.BufferAttribute(scale2, 1));
+      var mat2 = new THREE.ShaderMaterial({
+        uniforms: {
+          uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+          uOpacity: { value: 0.44 }
+        },
+        vertexShader: shaderMat.vertexShader,
+        fragmentShader: shaderMat.fragmentShader,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexColors: true
+      });
       deepParticles = new THREE.Points(geo2, mat2);
       scene.add(deepParticles);
-
-      // Floating reactive energy orbs
-      for (var k = 0; k < 7; k++) {
-        var sphereGeo = new THREE.SphereGeometry(1.15, 16, 16);
-        var sphereMat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color(0x38bdf8),
-          transparent: true,
-          opacity: 0.14
-        });
-        var orb = new THREE.Mesh(sphereGeo, sphereMat);
-        orb.position.set(
-          (Math.random() - 0.5) * 110,
-          (Math.random() - 0.5) * 75,
-          (Math.random() - 0.5) * 30
-        );
-        orb.userData = {
-          vx: (Math.random() - 0.5) * 0.22,
-          vy: (Math.random() - 0.5) * 0.22,
-          floatOff: Math.random() * Math.PI * 2,
-          speed: 0.7 + Math.random() * 1.1
-        };
-        scene.add(orb);
-        orbs.push(orb);
-      }
 
       window.addEventListener('resize', onResize);
       animate();
@@ -657,7 +663,7 @@ var FocusApp = (function () {
     window.addEventListener('resize', resize);
 
     var stars = [];
-    var count = 190;
+    var count = 520;
     for (var i = 0; i < count; i++) {
       var hx = Math.random() * window.innerWidth;
       var hy = Math.random() * window.innerHeight;
@@ -668,9 +674,9 @@ var FocusApp = (function () {
         hy: hy,
         vx: 0,
         vy: 0,
-        r: 1.0 + Math.random() * 2.2,
+        r: 1.2 + Math.random() * 1.6,
         phase: Math.random() * Math.PI * 2,
-        driftSpeed: 0.15 + Math.random() * 0.35
+        driftSpeed: 0.14 + Math.random() * 0.28
       });
     }
 
@@ -681,79 +687,72 @@ var FocusApp = (function () {
       var light = isLightTheme();
       ctx.clearRect(0, 0, W, H);
 
-      // Advance shockwaves
-      for (var sw = shockwaves3D.length - 1; sw >= 0; sw--) {
-        shockwaves3D[sw].radius += 14;
-        if (shockwaves3D[sw].radius > shockwaves3D[sw].maxRadius) {
-          shockwaves3D.splice(sw, 1);
+      // Advance 2D water ripples
+      for (var sw = waterRipples3D.length - 1; sw >= 0; sw--) {
+        waterRipples3D[sw].radius += waterRipples3D[sw].speed;
+        if (waterRipples3D[sw].radius > waterRipples3D[sw].maxRadius) {
+          waterRipples3D.splice(sw, 1);
         }
       }
 
       for (var j = 0; j < stars.length; j++) {
         var s = stars[j];
-        var targetX = s.hx + Math.sin(t * s.driftSpeed + s.phase) * 18;
-        var targetY = s.hy + Math.cos(t * s.driftSpeed + s.phase) * 18;
+        var targetX = s.hx + Math.sin(t * s.driftSpeed + s.phase) * 14;
+        var targetY = s.hy + Math.cos(t * s.driftSpeed + s.phase) * 14;
 
-        // Spring back
-        s.vx += (targetX - s.x) * 0.025;
-        s.vy += (targetY - s.y) * 0.025;
+        s.vx += (targetX - s.x) * 0.022;
+        s.vy += (targetY - s.y) * 0.022;
 
         var heat = 0;
         if (mouse.active) {
           var dx = s.x - mouse.px;
           var dy = s.y - mouse.py;
           var dist = Math.hypot(dx, dy);
-          var radius = 175;
+          var radius = 155;
           if (dist < radius && dist > 0.1) {
             var f = 1 - dist / radius;
-            heat = f;
+            heat = f * 0.7;
             var nx = dx / dist;
             var ny = dy / dist;
-            // Heavy radial push + swirl + cursor wake
-            s.vx += nx * f * 3.8 - ny * f * 2.4 + mouse.vx * f * 0.12;
-            s.vy += ny * f * 3.8 + nx * f * 2.4 + mouse.vy * f * 0.12;
+            s.vx += nx * f * 2.1 - ny * f * 1.4 + mouse.vx * f * 0.08;
+            s.vy += ny * f * 2.1 + nx * f * 1.4 + mouse.vy * f * 0.08;
           }
         }
 
-        // Click shockwaves
-        for (var k = 0; k < shockwaves3D.length; k++) {
-          var wave = shockwaves3D[k];
+        // Sinusoidal water-ripple displacement
+        for (var k = 0; k < waterRipples3D.length; k++) {
+          var wave = waterRipples3D[k];
           var wdx = s.x - wave.sx;
           var wdy = s.y - wave.sy;
-          var wdist = Math.hypot(wdx, wdy) || 1;
-          var band = Math.abs(wdist - wave.radius);
-          if (band < 45) {
-            var wf = (1 - band / 45) * 4.5;
+          var wdist = Math.hypot(wdx, wdy) || 0.1;
+          var diff = wdist - wave.radius;
+          if (Math.abs(diff) < wave.bandWidth) {
+            var env = Math.cos((diff / wave.bandWidth) * (Math.PI * 0.5));
+            env = env * env;
+            var atten = Math.max(0, 1 - wave.radius / wave.maxRadius);
+            var osc = Math.sin((diff / wave.wavelength) * Math.PI * 2);
+            var wf = osc * env * atten * wave.amplitude;
             s.vx += (wdx / wdist) * wf;
             s.vy += (wdy / wdist) * wf;
-            heat = Math.max(heat, 0.9);
+            heat = Math.max(heat, env * atten * 0.75);
           }
         }
 
-        s.vx *= 0.88;
-        s.vy *= 0.88;
+        s.vx *= 0.9;
+        s.vy *= 0.9;
         s.x += s.vx;
         s.y += s.vy;
 
-        var alpha = Math.min(1, 0.35 + heat * 0.65);
-        var rad = s.r * (1 + heat * 1.4);
+        var alpha = Math.min(0.92, 0.38 + heat * 0.52);
+        var rad = s.r * (1 + heat * 0.45);
+        var rgb = light ? '2, 132, 199' : '147, 219, 255';
+        var pGrad = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, rad * 2.4);
+        pGrad.addColorStop(0, 'rgba(' + rgb + ', ' + alpha.toFixed(2) + ')');
+        pGrad.addColorStop(1, 'rgba(' + rgb + ', 0)');
+        ctx.fillStyle = pGrad;
         ctx.beginPath();
-        ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
-        ctx.fillStyle = light
-          ? 'rgba(2, 132, 199, ' + alpha.toFixed(2) + ')'
-          : 'rgba(125, 211, 252, ' + alpha.toFixed(2) + ')';
+        ctx.arc(s.x, s.y, rad * 2.2, 0, Math.PI * 2);
         ctx.fill();
-
-        if (mouse.active && heat > 0.35) {
-          ctx.beginPath();
-          ctx.moveTo(s.x, s.y);
-          ctx.lineTo(mouse.px, mouse.py);
-          ctx.strokeStyle = light
-            ? 'rgba(2, 132, 199, ' + (heat * 0.25).toFixed(2) + ')'
-            : 'rgba(56, 189, 248, ' + (heat * 0.28).toFixed(2) + ')';
-          ctx.lineWidth = 0.8;
-          ctx.stroke();
-        }
       }
       requestAnimationFrame(frame);
     }
@@ -770,6 +769,9 @@ var FocusApp = (function () {
     if (particleData && particleData.mat) {
       particleData.mat.uniforms.uPixelRatio.value = dpr;
     }
+    if (deepParticles && deepParticles.material && deepParticles.material.uniforms) {
+      deepParticles.material.uniforms.uPixelRatio.value = dpr;
+    }
   }
 
   function animate() {
@@ -778,7 +780,6 @@ var FocusApp = (function () {
     var light = isLightTheme();
     var ytOn = document.body.classList.contains('yt-on');
 
-    // Compute cursor world position at z=0
     var halfH = Math.tan((camera.fov * Math.PI) / 360) * camera.position.z;
     var halfW = halfH * camera.aspect;
     var cursorWX = mouse.x * halfW;
@@ -791,11 +792,11 @@ var FocusApp = (function () {
     var worldMouseVy = ndcVy * halfH;
     var mouseSpeed = Math.hypot(worldMouseVx, worldMouseVy);
 
-    // Advance 3D click shockwaves
-    for (var sw = shockwaves3D.length - 1; sw >= 0; sw--) {
-      shockwaves3D[sw].radius += 2.3;
-      if (shockwaves3D[sw].radius > shockwaves3D[sw].maxRadius) {
-        shockwaves3D.splice(sw, 1);
+    // Advance 3D water ripples smoothly
+    for (var sw = waterRipples3D.length - 1; sw >= 0; sw--) {
+      waterRipples3D[sw].radius += waterRipples3D[sw].speed;
+      if (waterRipples3D[sw].radius > waterRipples3D[sw].maxRadius) {
+        waterRipples3D.splice(sw, 1);
       }
     }
 
@@ -807,13 +808,13 @@ var FocusApp = (function () {
       var col = particleData.col;
       var baseCol = particleData.baseCol;
       var scale = particleData.scale;
+      var baseScale = particleData.baseScale;
       var phase = particleData.phase;
 
-      // Adapt shader blending & opacity for light vs dark theme and YouTube mode
       particleData.mat.blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
-      particleData.mat.uniforms.uOpacity.value = ytOn ? 0.62 : (light ? 0.72 : 0.92);
+      particleData.mat.uniforms.uOpacity.value = ytOn ? 0.55 : (light ? 0.64 : 0.78);
 
-      var interactRadius = 30 + Math.min(18, mouseSpeed * 2.5);
+      var interactRadius = 26 + Math.min(14, mouseSpeed * 1.8);
       var interactRadiusSq = interactRadius * interactRadius;
 
       for (var i = 0; i < count; i++) {
@@ -821,20 +822,20 @@ var FocusApp = (function () {
         var iy = ix + 1;
         var iz = ix + 2;
 
-        // Gentle orbital home target
+        // Soft drifting equilibrium
         var ph = phase[i];
-        var tx = home[ix] + Math.sin(time * 0.45 + ph) * 2.6;
-        var ty = home[iy] + Math.cos(time * 0.38 + ph * 1.3) * 2.6;
-        var tz = home[iz] + Math.sin(time * 0.3 + ph) * 2.0;
+        var tx = home[ix] + Math.sin(time * 0.4 + ph) * 2.2;
+        var ty = home[iy] + Math.cos(time * 0.34 + ph * 1.2) * 2.2;
+        var tz = home[iz] + Math.sin(time * 0.28 + ph) * 1.6;
 
-        // Elastic spring back toward home
-        vel[ix] += (tx - pos[ix]) * 0.022;
-        vel[iy] += (ty - pos[iy]) * 0.022;
-        vel[iz] += (tz - pos[iz]) * 0.022;
+        // Silky elastic return
+        vel[ix] += (tx - pos[ix]) * 0.018;
+        vel[iy] += (ty - pos[iy]) * 0.018;
+        vel[iz] += (tz - pos[iz]) * 0.018;
 
         var heat = 0;
 
-        // Heavy continuous mouse interaction (radial repulsion + orbital swirl + cursor wake)
+        // Fluid continuous mouse interaction (gentle parting + soft vortex + cursor wake)
         if (mouse.active) {
           var dx = pos[ix] - cursorWX;
           var dy = pos[iy] - cursorWY;
@@ -846,51 +847,60 @@ var FocusApp = (function () {
             var nx = dx / dist;
             var ny = dy / dist;
 
-            // Strong radial scatter + swirling vortex + cursor velocity drag
-            var push = (0.95 + Math.min(1.8, mouseSpeed * 0.18)) * falloff2;
-            var swirl = 0.72 * falloff;
-            vel[ix] += nx * push - ny * swirl + worldMouseVx * 0.14 * falloff;
-            vel[iy] += ny * push + nx * swirl + worldMouseVy * 0.14 * falloff;
-            vel[iz] += (0.5 - Math.abs(pos[iz]) * 0.01) * falloff * 0.45;
-            heat = Math.max(heat, falloff);
+            var push = (0.58 + Math.min(1.1, mouseSpeed * 0.12)) * falloff2;
+            var swirl = 0.48 * falloff;
+            vel[ix] += nx * push - ny * swirl + worldMouseVx * 0.1 * falloff;
+            vel[iy] += ny * push + nx * swirl + worldMouseVy * 0.1 * falloff;
+            vel[iz] += (0.4 - Math.abs(pos[iz]) * 0.008) * falloff * 0.28;
+            heat = Math.max(heat, falloff * 0.85);
           }
         }
 
-        // Button click 3D shockwave impulses
-        for (var sIdx = 0; sIdx < shockwaves3D.length; sIdx++) {
-          var wave = shockwaves3D[sIdx];
+        // Sinusoidal water-wave ripple propagation across the particle sheet
+        for (var rIdx = 0; rIdx < waterRipples3D.length; rIdx++) {
+          var wave = waterRipples3D[rIdx];
           var wdx = pos[ix] - wave.wx;
           var wdy = pos[iy] - wave.wy;
           var wdist = Math.sqrt(wdx * wdx + wdy * wdy) || 0.01;
-          var band = Math.abs(wdist - wave.radius);
-          if (band < 11) {
-            var wf = (1 - band / 11) * wave.strength;
-            vel[ix] += (wdx / wdist) * wf;
-            vel[iy] += (wdy / wdist) * wf;
-            vel[iz] += wf * 0.35;
-            heat = Math.max(heat, 0.95);
+          var diff = wdist - wave.radius;
+
+          if (Math.abs(diff) < wave.bandWidth) {
+            var env = Math.cos((diff / wave.bandWidth) * (Math.PI * 0.5));
+            env = env * env; // Smooth bell envelope
+            var atten = Math.max(0, 1 - wave.radius / wave.maxRadius);
+            var phaseAngle = (diff / wave.wavelength) * Math.PI * 2;
+            var radialOsc = Math.sin(phaseAngle);
+            var crest = 0.5 + 0.5 * Math.cos(phaseAngle);
+
+            var radialForce = radialOsc * env * atten * wave.amplitude * 0.36;
+            var zLift = crest * env * atten * wave.amplitude * 0.95;
+
+            vel[ix] += (wdx / wdist) * radialForce;
+            vel[iy] += (wdy / wdist) * radialForce;
+            vel[iz] += zLift;
+            heat = Math.max(heat, crest * env * atten);
           }
         }
 
-        // Damping & integration
-        vel[ix] *= 0.89;
-        vel[iy] *= 0.89;
+        // Smooth viscous water damping
+        vel[ix] *= 0.91;
+        vel[iy] *= 0.91;
         vel[iz] *= 0.89;
 
         pos[ix] += vel[ix];
         pos[iy] += vel[iy];
         pos[iz] += vel[iz];
 
-        // Dynamic size & color surge near cursor / shockwave
-        scale[i] = (1.1 + (ph % 1.8)) * (1.0 + heat * 2.1);
+        // Keep particles soft & small even when illuminated
+        scale[i] = baseScale[i] * (1.0 + heat * 0.48);
 
         if (light) {
-          col[ix] = 0.02 + heat * 0.25;
-          col[iy] = 0.48 + heat * 0.32;
-          col[iz] = 0.82 + heat * 0.18;
+          col[ix] = 0.04 + heat * 0.22;
+          col[iy] = 0.5 + heat * 0.28;
+          col[iz] = 0.84 + heat * 0.16;
         } else {
-          col[ix] = Math.min(1.0, baseCol[ix] + heat * 0.72);
-          col[iy] = Math.min(1.0, baseCol[iy] + heat * 0.38);
+          col[ix] = Math.min(1.0, baseCol[ix] + heat * 0.48);
+          col[iy] = Math.min(1.0, baseCol[iy] + heat * 0.26);
           col[iz] = 1.0;
         }
       }
@@ -901,37 +911,17 @@ var FocusApp = (function () {
     }
 
     if (deepParticles) {
-      deepParticles.rotation.y = -time * 0.018 + mouse.x * 0.06;
-      deepParticles.rotation.x = Math.cos(time * 0.1) * 0.04 + mouse.y * 0.04;
+      deepParticles.rotation.y = -time * 0.015 + mouse.x * 0.05;
+      deepParticles.rotation.x = Math.cos(time * 0.09) * 0.03 + mouse.y * 0.03;
+      if (deepParticles.material && deepParticles.material.uniforms) {
+        deepParticles.material.blending = light ? THREE.NormalBlending : THREE.AdditiveBlending;
+        deepParticles.material.uniforms.uOpacity.value = ytOn ? 0.28 : (light ? 0.32 : 0.44);
+      }
     }
 
-    orbs.forEach(function (orb, idx) {
-      orb.position.x += orb.userData.vx;
-      orb.position.y += orb.userData.vy;
-      orb.position.z += Math.sin(time * orb.userData.speed + orb.userData.floatOff) * 0.04;
-
-      if (mouse.active) {
-        var odx = orb.position.x - cursorWX;
-        var ody = orb.position.y - cursorWY;
-        var odist = Math.hypot(odx, ody);
-        if (odist < 32 && odist > 0.1) {
-          var of = (1 - odist / 32) * 0.65;
-          orb.position.x += (odx / odist) * of;
-          orb.position.y += (ody / odist) * of;
-        }
-      }
-
-      if (Math.abs(orb.position.x) > 88) orb.userData.vx *= -1;
-      if (Math.abs(orb.position.y) > 58) orb.userData.vy *= -1;
-      var hue = light ? 0.56 + idx * 0.03 : (time * 0.06 + idx * 0.12) % 1;
-      var c = new THREE.Color().setHSL(hue, 0.7, light ? 0.48 : 0.6);
-      orb.material.color.copy(c);
-      orb.material.opacity = ytOn ? 0.05 : (0.1 + Math.sin(time * 0.5 + idx) * 0.06);
-    });
-
     // Subtle camera parallax tracking cursor
-    camera.position.x += (mouse.x * 4.5 - camera.position.x) * 0.05;
-    camera.position.y += (mouse.y * 3.5 - camera.position.y) * 0.05;
+    camera.position.x += (mouse.x * 3.8 - camera.position.x) * 0.045;
+    camera.position.y += (mouse.y * 2.8 - camera.position.y) * 0.045;
     camera.lookAt(scene.position);
 
     renderer.render(scene, camera);
