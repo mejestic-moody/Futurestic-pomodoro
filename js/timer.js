@@ -198,7 +198,7 @@ var FocusTimer = (function () {
     }
   }
 
-  function save() {
+  function save(stateOnly) {
     try {
       if (!state.dateKey) state.dateKey = getLocalDateKey();
       var persist = {
@@ -219,19 +219,19 @@ var FocusTimer = (function () {
         breakSecondsToday: state.breakSecondsToday,
         updatedAt: Date.now()
       };
-      var serialized = JSON.stringify(persist);
-      localStorage.setItem(CACHE_KEY, serialized);
-      localStorage.setItem(LEGACY_STATE_KEY, serialized);
+      localStorage.setItem(CACHE_KEY, JSON.stringify(persist));
 
-      var settings = {
-        work: state.work,
-        short: state.short,
-        long: state.long,
-        autoBreak: state.autoBreak,
-        tick: state.tick,
-        alarm: state.alarm
-      };
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      if (!stateOnly) {
+        var settings = {
+          work: state.work,
+          short: state.short,
+          long: state.long,
+          autoBreak: state.autoBreak,
+          tick: state.tick,
+          alarm: state.alarm
+        };
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      }
     } catch (e) {
       console.warn('save failed', e);
     }
@@ -358,7 +358,7 @@ var FocusTimer = (function () {
       if (state.tick) audio.tick();
       render();
       updateRing();
-      save();
+      if (newRem % 5 === 0) save(true);
 
       if (state.workRemaining <= 0) {
         complete();
